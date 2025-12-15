@@ -109,13 +109,14 @@ func (w *responseWriter) Written() bool {
 
 // Hijack implements the http.Hijacker interface.
 func (w *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	if w.Written() {
+	if w.size > 0 { // Block only if body already written
 		return nil, nil, errHijackAlreadyWritten
 	}
-	if w.size < 0 {
-		w.size = 0
+	hj, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("http.Hijacker not supported")
 	}
-	return w.ResponseWriter.(http.Hijacker).Hijack()
+	return hj.Hijack()
 }
 
 // CloseNotify implements the http.CloseNotifier interface.

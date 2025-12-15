@@ -257,3 +257,45 @@ func TestPusherWithoutPusher(t *testing.T) {
 	pusher := w.Pusher()
 	assert.Nil(t, pusher, "Expected pusher to be nil")
 }
+
+func TestHijackAfterHeaders(t *testing.T) {
+	r := New()
+	r.GET("/ws", func(c *Context) {
+		// Write only headers (101 Switching Protocols)
+		c.Writer.WriteHeader(http.StatusSwitchingProtocols)
+		c.Writer.WriteHeaderNow()
+
+		hj, ok := c.Writer.(http.Hijacker)
+		if !ok {
+			t.Fatal("hijack not supported")
+		}
+
+		conn, _, err := hj.Hijack()
+		if err != nil {
+			t.Fatal("hijack failed:", err)
+		}
+		defer conn.Close()
+		t.Log("hijack succeeded")
+	})
+
+	ts := httptest.NewServer(r)
+	defer ts.Close()
+
+	// Raw TCP connection to simulate hijack
+	conn, err := net.Dial("tcp", ts.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	_, err = conn.Write([]byte("GET /ws HTTP/1.1\r\nHost: localhost\r\n\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	br := bufio.NewReader(conn)
+	statusLine, _ := br.ReadString('\n')
+	if statusLine == "" {
+		t.Fatal("no response from server")
+	}
+}
